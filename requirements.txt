@@ -1,0 +1,6 @@
+# For CPU recording only, install torch from its CPU index first (see README).
+torch==2.9.1+cpu
+transformers==5.24.1
+tokenizers==0.23.3
+numpy==2.3.5
+psutil==7.1.3

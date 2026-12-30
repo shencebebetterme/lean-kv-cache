@@ -1,0 +1,60 @@
+/- This file is appended only to freshly regenerated certificates. The two
+same-prompt trials differ in their cache lifecycle, but even the full
+recorded tensor values, release snapshots and physical reads cannot tell
+the version-safe and stale traces apart. -/
+namespace Contrast
+open KVCache
+
+structure Seen where
+  request : Nat
+  version : Nat
+  adapter : Nat
+  tokens : List Nat
+  reads : List Nat
+  values : Rows
+  logits : List Int
+  reference : List Int
+  deriving DecidableEq
+
+abbrev Visible := List Release × List Seen
+
+def observe (t : Trace) : Visible :=
+  (t.releases, t.frames.map fun f =>
+    ⟨f.view.request, f.view.version, f.view.adapter, f.view.tokens,
+     f.reads, f.view.values, f.logits, f.reference⟩)
+
+theorem sameMeasurements : observe Good.sample = observe Bad.sample := by decide +kernel
+
+theorem noDecisionOnMeasurements :
+    ¬ ∃ classify : Visible → Prop, ∀ t, classify (observe t) ↔ Valid t := by
+  rintro ⟨classify, h⟩
+  have yes := (h Good.sample).mpr Good.result
+  rw [sameMeasurements] at yes
+  exact Bad.violation ((h Bad.sample).mp yes)
+
+theorem probe :
+    Alternate.sample.releases = Drift.sample.releases ∧
+    Alternate.sample.releases = Good.sample.releases ∧
+    Alternate.sample.frames.map Frame.logits = Drift.sample.frames.map Frame.reference ∧
+    Drift.sample.counts.logitChanges = 12 ∧ Drift.sample.counts.greedyChanges = 0 :=
+  by decide +kernel
+
+theorem readEdit :
+    let t := Baseline.sample
+    let changed := { t with events := t.events.modify 0 fun
+      | .run f => .run { f with reads := f.reads.modify 0 (· + 1) }
+      | e => e }
+    check changed = false ∧ ¬Valid changed := by
+  exact ⟨by decide +kernel, refute (by decide +kernel)⟩
+
+#print axioms noDecisionOnMeasurements
+#print axioms probe
+#print axioms readEdit
+#print axioms KVCache.sound
+#print axioms KVCache.complete
+#print axioms KVCache.Valid.first_write
+#print axioms KVCache.Valid.writer
+#print axioms KVCache.Valid.isolation
+#print axioms KVCache.Valid.history_disjoint
+#print axioms KVCache.Valid.cold_after_load
+end Contrast
