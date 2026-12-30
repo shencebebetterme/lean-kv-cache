@@ -2,7 +2,7 @@
 
 新请求读到的前缀由哪个模型版本写入？在 CPU 上重放 Transformers 的分页注意力，用 Lean 4 核对物理块、分叉复制和前缀复用。
 
-[English](README.md) · [实测采集器](scripts/capture.py) · [安全性定理](KVCache/Replay.lean) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory/blob/main/PROJECTS.md#lean-kv-cache)
+[English](README.md) · [部署接入](DEPLOYMENT.zh-CN.md) · [实测采集器](scripts/capture.py) · [安全性定理](KVCache/Replay.lean) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory/blob/main/PROJECTS.md#lean-kv-cache)
 
 > **换权重后，新请求复用了上一版的 4 个词元。全部 36 个 logit 和 256 个 K/V 读数都与重置缓存的对照组相同。只把首个词元从 1 换成 8，末次推理的 12 个 logit 就全部出现差异。**
 
@@ -106,8 +106,24 @@ out=$(mktemp -d)
 
 # 离线证明、命令行、异常输入与反例测试
 ./scripts/check.sh
-# 额外重新采集并逐字节比较全部六份记录
+# 额外重采集六份原始记录、七组双通道记录和混合布局部署样例
 PYTHON=.venv/bin/python ./scripts/check.sh --framework
 ```
 
 也可以按[记录格式](FORMAT.md)采集其他执行过程，再用同一命令检查。采集窗口须包含所有相关操作。若初始已有缓存，还需提供此前的写入历史。
+
+## 检查实际部署中的缓存复用
+
+[部署接入指南](DEPLOYMENT.zh-CN.md)介绍两种选择。小模型可同时导出完整的 K/V 数值和物理访问记录。在已有的 HF eager 模型中，也可只采集物理记录和指定层的权重摘要，无需导出参数原文、K/V 数值和 logits。两种证据都能离线复验。
+
+```sh
+lake build
+d=examples/external/good
+python3 -S scripts/verify_external.py "$d/cache.json" "$d/audit.json"
+d=examples/deployment/large
+python3 -S scripts/verify_external.py --physical "$d/audit.json" --bindings "$d/bindings.json"
+```
+
+**上层记录完全相同，也可能发生错误读取。** [读错尾页](examples/external/alias)时，请求 11 的 V 从仍在运行的父请求读取第 108 行，本应读取私有副本的第 92 行。[地址重用](examples/external/aba)时，请求 13 提交旧队列里第 1 代的块，该地址实际已经重新分配到第 8 代。两份 `cache.json` 都与正常执行逐字节相同。[ATen 和分配器采集器](scripts/hf_monitor.py)可区分这些执行。[Lean 反例](tests/physical.lean.in)证明只看上层记录无法判定联合性质。
+
+[原精度 CPU 验证程序](scripts/capture_deployment.py)直接加载 `weight-sync-release-v1` 的分片，支持独立和融合布局。大矩阵样例实跑两个版本、一个选定层的两张 14,336 × 4,096 BF16 矩阵，按行分为四份。[算子入口](scripts/mount_observer.py)逐次读回选定的完整矩阵。[`Deployed.reuse`](KVCache/Delivery.lean)证明命中页具有先前写入者，双方的版本、适配器和投影身份记录相同。[同版本漂移](examples/deployment/drift)中，缓存历史和挂载记录都不变，检查仍定位到 up 投影的一个分片。证明依赖采集器与摘要计算，训练来源和工作进程的发布结果需另行验证。

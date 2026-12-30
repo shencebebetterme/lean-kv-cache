@@ -9,6 +9,7 @@ fi
 lake build
 lake env leanchecker --verbose KVCache
 python3 -S tests/offline.py
+python3 -S tests/external.py
 if [[ $# == 1 ]]; then
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
@@ -17,4 +18,5 @@ if [[ $# == 1 ]]; then
         cmp "examples/$name.json" "$work/fresh/$name.json"
     done
     echo 'Reproduced six Transformers CPU traces byte for byte'
+    "${PYTHON:-.venv/bin/python}" tests/live.py
 fi

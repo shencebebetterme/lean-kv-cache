@@ -1,0 +1,72 @@
+/- Concrete experiments, appended to freshly regenerated proof terms. -/
+namespace Physical
+open KVCache
+
+theorem identical : Good.sample = Alias.sample ∧ Good.sample = ABA.sample := ⟨rfl, rfl⟩
+
+theorem noDecisionOnUpperCache :
+    ¬ ∃ classify : Trace → Prop, ∀ t a, Audit.Linked a t → (classify t ↔ Isolated t a) := by
+  rintro ⟨classify, law⟩
+  have yes := (law _ _ Good.linked).mpr Good.good
+  rw [identical.1] at yes
+  exact Alias.bad ((law _ _ Alias.linked).mp yes)
+
+def stripTickets (a : Audit) : Audit :=
+  { a with steps := a.steps.map fun e => { e with io := { e.io with ticket := [] } } }
+
+theorem noDecisionWithoutTickets :
+    ¬ ∃ classify : Audit → Prop, ∀ a : Audit, classify (stripTickets a) ↔ a.Safe := by
+  rintro ⟨classify, law⟩
+  have same : stripTickets Good.audit = stripTickets ABA.audit := by decide +kernel
+  have yes := (law _).mpr Good.safe
+  rw [same] at yes
+  exact ABA.directViolation ((law _).mp yes)
+
+def hit : Launch := ⟨13, 8, 0, [1, 2, 3, 4, 6], 4, [⟨7, 8⟩, ⟨5, 9⟩]⟩
+
+/-- The real prefix hit is for a generation granted *after* the reset. -/
+theorem currentGrant : Issued (Good.audit.steps.take 8) ⟨7, 8⟩ := by
+  exact (Good.safe.ticket (u := hit) (i := 0) (b := ⟨7, 8⟩)
+    (pre := Good.audit.steps.take 8) (post := Good.audit.steps.drop 9)
+    (e := Good.audit.steps[8]'(by decide +kernel)) rfl rfl rfl (by decide +kernel)).1
+
+/-- The same address was returned at the sixth event and later reissued. -/
+theorem recycled : 5 + 1 < (⟨7, 8⟩ : Lease).born :=
+  Good.safe.after_return (u := hit) (i := 0) (b := ⟨7, 8⟩) (k := 5)
+    (pre := Good.audit.steps.take 8) (post := Good.audit.steps.drop 9)
+    (e := Good.audit.steps[8]'(by decide +kernel))
+    (prior := Good.audit.steps[5]'(by decide +kernel))
+    rfl rfl rfl (by decide +kernel) rfl (by decide +kernel)
+
+theorem liveShare : (0 + 1) * Good.audit.geometry.page ≤ hit.past :=
+  Good.safe.shared_whole (u := hit) (i := 0) (b := ⟨7, 8⟩)
+    (v := ⟨12, 8, 0, [1, 2, 3, 4, 7], [⟨7, 8⟩, ⟨6, 8⟩], List.replicate 5 []⟩)
+    (pre := Good.audit.steps.take 8) (post := Good.audit.steps.drop 9)
+    (e := Good.audit.steps[8]'(by decide +kernel))
+    rfl rfl rfl (by decide +kernel) (by decide +kernel) rfl
+
+theorem noDecisionFromMounts :
+    ¬ ∃ classify : Audit → List Mount → Prop, ∀ a (b : Bindings), classify a b.mounts ↔ Deployed a b := by
+  rintro ⟨classify, law⟩
+  have sameAudit : Healthy.audit = Changed.audit := rfl
+  have sameMounts : Healthy.bindings.mounts = Changed.bindings.mounts := rfl
+  have yes := (law _ _).mpr Healthy.bound
+  rw [sameAudit, sameMounts] at yes
+  exact Changed.changedIdentity ((law _ _).mp yes).2
+
+#print axioms noDecisionOnUpperCache
+#print axioms noDecisionWithoutTickets
+#print axioms noDecisionFromMounts
+#print axioms currentGrant
+#print axioms recycled
+#print axioms liveShare
+#print axioms Issued.unique
+#print axioms Audit.check_iff
+#print axioms external_iff
+#print axioms Isolated.forward
+#print axioms Audit.Safe.no_clobber
+#print axioms Audit.Safe.writer
+#print axioms Deployed.reuse
+#print axioms Bindings.Matches.integrity
+#print axioms deployed_iff
+end Physical

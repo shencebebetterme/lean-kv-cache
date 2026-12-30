@@ -2,7 +2,7 @@
 
 Which model release wrote the prefix your next request just read? Replay Transformers paged attention on CPU and check each physical block, copy and reuse with Lean 4.
 
-[中文](README.zh-CN.md) · [Recording](scripts/capture.py) · [Safety theorem](KVCache/Replay.lean) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory/blob/main/PROJECTS.md#lean-kv-cache)
+[中文](README.zh-CN.md) · [Deployment guide](DEPLOYMENT.md) · [Recording](scripts/capture.py) · [Safety theorem](KVCache/Replay.lean) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory/blob/main/PROJECTS.md#lean-kv-cache)
 
 > **A request reused four tokens from the previous release. All 36 recorded logits and all 256 gathered K/V coordinates still matched the flushed run. Changing the first token from 1 to 8 exposed a difference in all 12 final logits.**
 
@@ -106,8 +106,24 @@ out=$(mktemp -d)
 
 # Offline kernel, CLI, malformed input and counterexample tests
 ./scripts/check.sh
-# Also regenerate and compare all six recordings byte for byte
+# Also recapture the six original traces, seven pairs and mixed-layout deployments
 PYTHON=.venv/bin/python ./scripts/check.sh --framework
 ```
 
 To bring a different execution, emit a [bounded JSON recording](FORMAT.md) and run the same checker. Use coherent snapshots of all operations in the window. A history starting from a warm pool needs the earlier writes as well.
+
+## Check an actual deployment window
+
+The [deployment guide](DEPLOYMENT.md) covers two paths. Choose a small run with complete K/V payloads and a second physical witness, or monitor selected layers in an existing eager HF model without exporting parameter bytes, K/V values or logits. Both replay offline.
+
+```sh
+lake build
+d=examples/external/good
+python3 -S scripts/verify_external.py "$d/cache.json" "$d/audit.json"
+d=examples/deployment/large
+python3 -S scripts/verify_external.py --physical "$d/audit.json" --bindings "$d/bindings.json"
+```
+
+**A complete upper-layer trace can miss a bad read.** In the [alias experiment](examples/external/alias), the V gather for request 11 takes row 108 from its still-live parent instead of row 92 from its private copy. In the [address reuse experiment](examples/external/aba), request 13 submits a queued page from generation 1 after the same block has been reallocated at generation 8. Both `cache.json` files are byte-identical to the healthy run. The [ATen and allocator monitor](scripts/hf_monitor.py) distinguishes both executions. [Lean proves](tests/physical.lean.in) that the upper trace alone cannot decide the joint property.
+
+A [native-precision CPU canary](scripts/capture_deployment.py) also loads `weight-sync-release-v1` worker snapshots in split and fused layouts. The large example exercises two releases of one BF16 layer with two 14,336 × 4,096 projections and four logical partitions. The [operator hooks](scripts/mount_observer.py) reread every selected matrix. [`Deployed.reuse`](KVCache/Delivery.lean) finds a preceding writer under the same version and adapter with the same recorded projection identities. The [same-version drift](examples/deployment/drift) case fails on one up-projection partition despite an unchanged cache history and installation record. Trust the instrumentation and digest computation. Check training origin and worker publication separately.

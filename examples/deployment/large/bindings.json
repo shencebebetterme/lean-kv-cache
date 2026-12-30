@@ -1,0 +1,227 @@
+{
+  "schema": "hf-mount-v1",
+  "mounts": [
+    {
+      "version": 41,
+      "layers": [
+        {
+          "layer": 0,
+          "dtype": "BF16",
+          "width": 4096,
+          "intermediate": 14336,
+          "gateSha256": "5487869d37d4e46ed91812d159fb81bd6efc51375eebf4464057a2d391402264",
+          "upSha256": "008dc011472164d43020534963a639d6e2fc98d108f145df8a0d6554129cd47e",
+          "shards": [
+            {
+              "rank": 0,
+              "gateSha256": "ffb21e41e8b2309cf0a5a3743168ea38283f702b6caa1dda42159c46a59d2bc3",
+              "upSha256": "4c395d24d59ebb135b88428fd19064d4dee68293989cb178716e56624bd1fcdb"
+            },
+            {
+              "rank": 1,
+              "gateSha256": "075ef7be7838417ddd5850eaf36b4d85576593d70f92196d3f6a4ce307c6829e",
+              "upSha256": "4f3edb4b64cd8896fec44ac117b7f0b1dcd1891e1ef94f195eb86d73c3b05b15"
+            },
+            {
+              "rank": 2,
+              "gateSha256": "7bb041311fd11fc1a2eafabd65d7967dc39ce7ef6c3b5528b9ab3a71b8047906",
+              "upSha256": "db0dd6a7cd8c968ed78887ca7201fcaeb70375c2586e4ae068de327eeca46679"
+            },
+            {
+              "rank": 3,
+              "gateSha256": "4c395d24d59ebb135b88428fd19064d4dee68293989cb178716e56624bd1fcdb",
+              "upSha256": "9b384de7b96f4f21fdc9c7225cbd98d765d86da820506b87c70e7d78900cf706"
+            }
+          ],
+          "digest": "e7a1935f51a87997ab53a9d901d2430617b3b14e0692a921e61c489a19f223b5"
+        }
+      ]
+    },
+    {
+      "version": 55,
+      "layers": [
+        {
+          "layer": 0,
+          "dtype": "BF16",
+          "width": 4096,
+          "intermediate": 14336,
+          "gateSha256": "2abbba0cc4b43de234a27b648cf347ec2d2fa16bf7ea06853e6602c1c3890665",
+          "upSha256": "d02223b43036bc44774a8e56bb3e1e35ce0239e27202295c81f7f98b5c304526",
+          "shards": [
+            {
+              "rank": 0,
+              "gateSha256": "de84ebf230093affd205fea5443a508796fe6064203b595f87710e810ea7dcc5",
+              "upSha256": "eac4e34dc6c020c524014e02c486e4db057972eb249926376d140d087120fc86"
+            },
+            {
+              "rank": 1,
+              "gateSha256": "bc2061f66c94c40a2b06d206f7fb352e186dda4eb694e9f03d600458e4faf37d",
+              "upSha256": "e94cd78d2f251a86625dc8e3a060a2c0335616c1ae12bddd6b0cdd9a20758d33"
+            },
+            {
+              "rank": 2,
+              "gateSha256": "2b5244c72b6325cfdcd103cb296bff0e5a665b8c8a0566c01f8ec076ddc12af7",
+              "upSha256": "1eafeb97017c55bb38a627f2fd3449e39c7c674d08818a14525f18b5f19fb018"
+            },
+            {
+              "rank": 3,
+              "gateSha256": "eac4e34dc6c020c524014e02c486e4db057972eb249926376d140d087120fc86",
+              "upSha256": "01297fa8d849606da612239ffb8c4e9921ebf27164b0eab379980119950e8e48"
+            }
+          ],
+          "digest": "058657139430870a39b935d77efacc105d2fc0eed1b340374c4017dbee7e1ddd"
+        }
+      ]
+    }
+  ],
+  "forwards": [
+    {
+      "request": 100,
+      "version": 41,
+      "layers": [
+        {
+          "layer": 0,
+          "dtype": "BF16",
+          "width": 4096,
+          "intermediate": 14336,
+          "gateSha256": "5487869d37d4e46ed91812d159fb81bd6efc51375eebf4464057a2d391402264",
+          "upSha256": "008dc011472164d43020534963a639d6e2fc98d108f145df8a0d6554129cd47e",
+          "shards": [
+            {
+              "rank": 0,
+              "gateSha256": "ffb21e41e8b2309cf0a5a3743168ea38283f702b6caa1dda42159c46a59d2bc3",
+              "upSha256": "4c395d24d59ebb135b88428fd19064d4dee68293989cb178716e56624bd1fcdb"
+            },
+            {
+              "rank": 1,
+              "gateSha256": "075ef7be7838417ddd5850eaf36b4d85576593d70f92196d3f6a4ce307c6829e",
+              "upSha256": "4f3edb4b64cd8896fec44ac117b7f0b1dcd1891e1ef94f195eb86d73c3b05b15"
+            },
+            {
+              "rank": 2,
+              "gateSha256": "7bb041311fd11fc1a2eafabd65d7967dc39ce7ef6c3b5528b9ab3a71b8047906",
+              "upSha256": "db0dd6a7cd8c968ed78887ca7201fcaeb70375c2586e4ae068de327eeca46679"
+            },
+            {
+              "rank": 3,
+              "gateSha256": "4c395d24d59ebb135b88428fd19064d4dee68293989cb178716e56624bd1fcdb",
+              "upSha256": "9b384de7b96f4f21fdc9c7225cbd98d765d86da820506b87c70e7d78900cf706"
+            }
+          ],
+          "digest": "e7a1935f51a87997ab53a9d901d2430617b3b14e0692a921e61c489a19f223b5"
+        }
+      ]
+    },
+    {
+      "request": 101,
+      "version": 41,
+      "layers": [
+        {
+          "layer": 0,
+          "dtype": "BF16",
+          "width": 4096,
+          "intermediate": 14336,
+          "gateSha256": "5487869d37d4e46ed91812d159fb81bd6efc51375eebf4464057a2d391402264",
+          "upSha256": "008dc011472164d43020534963a639d6e2fc98d108f145df8a0d6554129cd47e",
+          "shards": [
+            {
+              "rank": 0,
+              "gateSha256": "ffb21e41e8b2309cf0a5a3743168ea38283f702b6caa1dda42159c46a59d2bc3",
+              "upSha256": "4c395d24d59ebb135b88428fd19064d4dee68293989cb178716e56624bd1fcdb"
+            },
+            {
+              "rank": 1,
+              "gateSha256": "075ef7be7838417ddd5850eaf36b4d85576593d70f92196d3f6a4ce307c6829e",
+              "upSha256": "4f3edb4b64cd8896fec44ac117b7f0b1dcd1891e1ef94f195eb86d73c3b05b15"
+            },
+            {
+              "rank": 2,
+              "gateSha256": "7bb041311fd11fc1a2eafabd65d7967dc39ce7ef6c3b5528b9ab3a71b8047906",
+              "upSha256": "db0dd6a7cd8c968ed78887ca7201fcaeb70375c2586e4ae068de327eeca46679"
+            },
+            {
+              "rank": 3,
+              "gateSha256": "4c395d24d59ebb135b88428fd19064d4dee68293989cb178716e56624bd1fcdb",
+              "upSha256": "9b384de7b96f4f21fdc9c7225cbd98d765d86da820506b87c70e7d78900cf706"
+            }
+          ],
+          "digest": "e7a1935f51a87997ab53a9d901d2430617b3b14e0692a921e61c489a19f223b5"
+        }
+      ]
+    },
+    {
+      "request": 102,
+      "version": 55,
+      "layers": [
+        {
+          "layer": 0,
+          "dtype": "BF16",
+          "width": 4096,
+          "intermediate": 14336,
+          "gateSha256": "2abbba0cc4b43de234a27b648cf347ec2d2fa16bf7ea06853e6602c1c3890665",
+          "upSha256": "d02223b43036bc44774a8e56bb3e1e35ce0239e27202295c81f7f98b5c304526",
+          "shards": [
+            {
+              "rank": 0,
+              "gateSha256": "de84ebf230093affd205fea5443a508796fe6064203b595f87710e810ea7dcc5",
+              "upSha256": "eac4e34dc6c020c524014e02c486e4db057972eb249926376d140d087120fc86"
+            },
+            {
+              "rank": 1,
+              "gateSha256": "bc2061f66c94c40a2b06d206f7fb352e186dda4eb694e9f03d600458e4faf37d",
+              "upSha256": "e94cd78d2f251a86625dc8e3a060a2c0335616c1ae12bddd6b0cdd9a20758d33"
+            },
+            {
+              "rank": 2,
+              "gateSha256": "2b5244c72b6325cfdcd103cb296bff0e5a665b8c8a0566c01f8ec076ddc12af7",
+              "upSha256": "1eafeb97017c55bb38a627f2fd3449e39c7c674d08818a14525f18b5f19fb018"
+            },
+            {
+              "rank": 3,
+              "gateSha256": "eac4e34dc6c020c524014e02c486e4db057972eb249926376d140d087120fc86",
+              "upSha256": "01297fa8d849606da612239ffb8c4e9921ebf27164b0eab379980119950e8e48"
+            }
+          ],
+          "digest": "058657139430870a39b935d77efacc105d2fc0eed1b340374c4017dbee7e1ddd"
+        }
+      ]
+    },
+    {
+      "request": 103,
+      "version": 55,
+      "layers": [
+        {
+          "layer": 0,
+          "dtype": "BF16",
+          "width": 4096,
+          "intermediate": 14336,
+          "gateSha256": "2abbba0cc4b43de234a27b648cf347ec2d2fa16bf7ea06853e6602c1c3890665",
+          "upSha256": "d02223b43036bc44774a8e56bb3e1e35ce0239e27202295c81f7f98b5c304526",
+          "shards": [
+            {
+              "rank": 0,
+              "gateSha256": "de84ebf230093affd205fea5443a508796fe6064203b595f87710e810ea7dcc5",
+              "upSha256": "eac4e34dc6c020c524014e02c486e4db057972eb249926376d140d087120fc86"
+            },
+            {
+              "rank": 1,
+              "gateSha256": "bc2061f66c94c40a2b06d206f7fb352e186dda4eb694e9f03d600458e4faf37d",
+              "upSha256": "e94cd78d2f251a86625dc8e3a060a2c0335616c1ae12bddd6b0cdd9a20758d33"
+            },
+            {
+              "rank": 2,
+              "gateSha256": "2b5244c72b6325cfdcd103cb296bff0e5a665b8c8a0566c01f8ec076ddc12af7",
+              "upSha256": "1eafeb97017c55bb38a627f2fd3449e39c7c674d08818a14525f18b5f19fb018"
+            },
+            {
+              "rank": 3,
+              "gateSha256": "eac4e34dc6c020c524014e02c486e4db057972eb249926376d140d087120fc86",
+              "upSha256": "01297fa8d849606da612239ffb8c4e9921ebf27164b0eab379980119950e8e48"
+            }
+          ],
+          "digest": "058657139430870a39b935d77efacc105d2fc0eed1b340374c4017dbee7e1ddd"
+        }
+      ]
+    }
+  ]
+}

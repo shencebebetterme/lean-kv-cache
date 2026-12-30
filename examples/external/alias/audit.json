@@ -1,0 +1,731 @@
+{
+  "schema": "hf-pool-v1",
+  "geometry": {
+    "page": 4,
+    "layers": 2,
+    "first": 2,
+    "count": 6
+  },
+  "initial": 7,
+  "steps": [
+    {
+      "event": {
+        "op": "run",
+        "request": 10,
+        "past": 0,
+        "table": [
+          [
+            7,
+            1
+          ],
+          [
+            6,
+            1
+          ]
+        ],
+        "tokens": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "version": 7,
+        "adapter": 0
+      },
+      "granted": [
+        7,
+        6
+      ],
+      "returned": [],
+      "acquired": [],
+      "lookup": [],
+      "copies": [],
+      "ticket": [
+        [
+          7,
+          1
+        ],
+        [
+          6,
+          1
+        ]
+      ],
+      "lanes": [
+        {
+          "reads": [
+            112,
+            113,
+            114,
+            115,
+            96
+          ],
+          "writes": [
+            112,
+            113,
+            114,
+            115,
+            96
+          ]
+        },
+        {
+          "reads": [
+            116,
+            117,
+            118,
+            119,
+            100
+          ],
+          "writes": [
+            116,
+            117,
+            118,
+            119,
+            100
+          ]
+        },
+        {
+          "reads": [
+            120,
+            121,
+            122,
+            123,
+            104
+          ],
+          "writes": [
+            120,
+            121,
+            122,
+            123,
+            104
+          ]
+        },
+        {
+          "reads": [
+            124,
+            125,
+            126,
+            127,
+            108
+          ],
+          "writes": [
+            124,
+            125,
+            126,
+            127,
+            108
+          ]
+        }
+      ],
+      "snapshot": {
+        "live": [
+          [
+            10,
+            [
+              7,
+              6
+            ]
+          ]
+        ],
+        "registered": [
+          7
+        ],
+        "cached": [],
+        "shared": []
+      }
+    },
+    {
+      "event": {
+        "op": "fork",
+        "source": 10,
+        "target": 11,
+        "table": [
+          [
+            7,
+            1
+          ],
+          [
+            5,
+            2
+          ]
+        ],
+        "copies": [
+          [
+            6,
+            5
+          ]
+        ]
+      },
+      "granted": [
+        5
+      ],
+      "returned": [],
+      "acquired": [
+        7
+      ],
+      "lookup": null,
+      "copies": [
+        [
+          6,
+          5
+        ]
+      ],
+      "ticket": [],
+      "lanes": [],
+      "snapshot": {
+        "live": [
+          [
+            10,
+            [
+              7,
+              6
+            ]
+          ],
+          [
+            11,
+            [
+              7,
+              5
+            ]
+          ]
+        ],
+        "registered": [
+          7
+        ],
+        "cached": [],
+        "shared": [
+          [
+            7,
+            2
+          ]
+        ]
+      }
+    },
+    {
+      "event": {
+        "op": "run",
+        "request": 11,
+        "past": 5,
+        "table": [
+          [
+            7,
+            1
+          ],
+          [
+            5,
+            2
+          ]
+        ],
+        "tokens": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "version": 7,
+        "adapter": 0
+      },
+      "granted": [],
+      "returned": [],
+      "acquired": [],
+      "lookup": null,
+      "copies": [],
+      "ticket": [
+        [
+          7,
+          1
+        ],
+        [
+          5,
+          2
+        ]
+      ],
+      "lanes": [
+        {
+          "reads": [
+            112,
+            113,
+            114,
+            115,
+            80,
+            81
+          ],
+          "writes": [
+            81
+          ]
+        },
+        {
+          "reads": [
+            116,
+            117,
+            118,
+            119,
+            84,
+            85
+          ],
+          "writes": [
+            85
+          ]
+        },
+        {
+          "reads": [
+            120,
+            121,
+            122,
+            123,
+            88,
+            89
+          ],
+          "writes": [
+            89
+          ]
+        },
+        {
+          "reads": [
+            124,
+            125,
+            126,
+            127,
+            108,
+            93
+          ],
+          "writes": [
+            93
+          ]
+        }
+      ],
+      "snapshot": {
+        "live": [
+          [
+            10,
+            [
+              7,
+              6
+            ]
+          ],
+          [
+            11,
+            [
+              7,
+              5
+            ]
+          ]
+        ],
+        "registered": [
+          7
+        ],
+        "cached": [],
+        "shared": [
+          [
+            7,
+            2
+          ]
+        ]
+      }
+    },
+    {
+      "event": {
+        "op": "free",
+        "request": 10
+      },
+      "granted": [],
+      "returned": [
+        6
+      ],
+      "acquired": [],
+      "lookup": null,
+      "copies": [],
+      "ticket": [],
+      "lanes": [],
+      "snapshot": {
+        "live": [
+          [
+            11,
+            [
+              7,
+              5
+            ]
+          ]
+        ],
+        "registered": [
+          7
+        ],
+        "cached": [],
+        "shared": []
+      }
+    },
+    {
+      "event": {
+        "op": "free",
+        "request": 11
+      },
+      "granted": [],
+      "returned": [
+        5
+      ],
+      "acquired": [],
+      "lookup": null,
+      "copies": [],
+      "ticket": [],
+      "lanes": [],
+      "snapshot": {
+        "live": [],
+        "registered": [
+          7
+        ],
+        "cached": [
+          7
+        ],
+        "shared": []
+      }
+    },
+    {
+      "event": {
+        "op": "reset"
+      },
+      "granted": [],
+      "returned": [
+        7
+      ],
+      "acquired": [],
+      "lookup": null,
+      "copies": [],
+      "ticket": [],
+      "lanes": [],
+      "snapshot": {
+        "live": [],
+        "registered": [],
+        "cached": [],
+        "shared": []
+      }
+    },
+    {
+      "event": {
+        "op": "load",
+        "version": 8
+      },
+      "granted": [],
+      "returned": [],
+      "acquired": [],
+      "lookup": null,
+      "copies": [],
+      "ticket": [],
+      "lanes": [],
+      "snapshot": {
+        "live": [],
+        "registered": [],
+        "cached": [],
+        "shared": []
+      }
+    },
+    {
+      "event": {
+        "op": "run",
+        "request": 12,
+        "past": 0,
+        "table": [
+          [
+            7,
+            8
+          ],
+          [
+            6,
+            8
+          ]
+        ],
+        "tokens": [
+          1,
+          2,
+          3,
+          4,
+          7
+        ],
+        "version": 8,
+        "adapter": 0
+      },
+      "granted": [
+        7,
+        6
+      ],
+      "returned": [],
+      "acquired": [],
+      "lookup": [],
+      "copies": [],
+      "ticket": [
+        [
+          7,
+          8
+        ],
+        [
+          6,
+          8
+        ]
+      ],
+      "lanes": [
+        {
+          "reads": [
+            112,
+            113,
+            114,
+            115,
+            96
+          ],
+          "writes": [
+            112,
+            113,
+            114,
+            115,
+            96
+          ]
+        },
+        {
+          "reads": [
+            116,
+            117,
+            118,
+            119,
+            100
+          ],
+          "writes": [
+            116,
+            117,
+            118,
+            119,
+            100
+          ]
+        },
+        {
+          "reads": [
+            120,
+            121,
+            122,
+            123,
+            104
+          ],
+          "writes": [
+            120,
+            121,
+            122,
+            123,
+            104
+          ]
+        },
+        {
+          "reads": [
+            124,
+            125,
+            126,
+            127,
+            108
+          ],
+          "writes": [
+            124,
+            125,
+            126,
+            127,
+            108
+          ]
+        }
+      ],
+      "snapshot": {
+        "live": [
+          [
+            12,
+            [
+              7,
+              6
+            ]
+          ]
+        ],
+        "registered": [
+          7
+        ],
+        "cached": [],
+        "shared": []
+      }
+    },
+    {
+      "event": {
+        "op": "run",
+        "request": 13,
+        "past": 4,
+        "table": [
+          [
+            7,
+            8
+          ],
+          [
+            5,
+            9
+          ]
+        ],
+        "tokens": [
+          1,
+          2,
+          3,
+          4,
+          6
+        ],
+        "version": 8,
+        "adapter": 0
+      },
+      "granted": [
+        5
+      ],
+      "returned": [],
+      "acquired": [
+        7
+      ],
+      "lookup": [
+        7
+      ],
+      "copies": [],
+      "ticket": [
+        [
+          7,
+          8
+        ],
+        [
+          5,
+          9
+        ]
+      ],
+      "lanes": [
+        {
+          "reads": [
+            112,
+            113,
+            114,
+            115,
+            80
+          ],
+          "writes": [
+            80
+          ]
+        },
+        {
+          "reads": [
+            116,
+            117,
+            118,
+            119,
+            84
+          ],
+          "writes": [
+            84
+          ]
+        },
+        {
+          "reads": [
+            120,
+            121,
+            122,
+            123,
+            88
+          ],
+          "writes": [
+            88
+          ]
+        },
+        {
+          "reads": [
+            124,
+            125,
+            126,
+            127,
+            92
+          ],
+          "writes": [
+            92
+          ]
+        }
+      ],
+      "snapshot": {
+        "live": [
+          [
+            12,
+            [
+              7,
+              6
+            ]
+          ],
+          [
+            13,
+            [
+              7,
+              5
+            ]
+          ]
+        ],
+        "registered": [
+          7
+        ],
+        "cached": [],
+        "shared": [
+          [
+            7,
+            2
+          ]
+        ]
+      }
+    },
+    {
+      "event": {
+        "op": "free",
+        "request": 12
+      },
+      "granted": [],
+      "returned": [
+        6
+      ],
+      "acquired": [],
+      "lookup": null,
+      "copies": [],
+      "ticket": [],
+      "lanes": [],
+      "snapshot": {
+        "live": [
+          [
+            13,
+            [
+              7,
+              5
+            ]
+          ]
+        ],
+        "registered": [
+          7
+        ],
+        "cached": [],
+        "shared": []
+      }
+    },
+    {
+      "event": {
+        "op": "free",
+        "request": 13
+      },
+      "granted": [],
+      "returned": [
+        5
+      ],
+      "acquired": [],
+      "lookup": null,
+      "copies": [],
+      "ticket": [],
+      "lanes": [],
+      "snapshot": {
+        "live": [],
+        "registered": [
+          7
+        ],
+        "cached": [
+          7
+        ],
+        "shared": []
+      }
+    }
+  ]
+}
