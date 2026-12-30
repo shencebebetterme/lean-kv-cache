@@ -2,11 +2,11 @@
 
 新请求读到的前缀由哪个模型版本写入？在 CPU 上重放 Transformers 的分页注意力，用 Lean 4 核对物理块、分叉复制和前缀复用。
 
-[English](README.md) · [实测采集器](scripts/capture.py) · [安全性定理](KVCache/Replay.lean) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory)
+[English](README.md) · [实测采集器](scripts/capture.py) · [安全性定理](KVCache/Replay.lean) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory/blob/main/PROJECTS.md#lean-kv-cache)
 
 > **换权重后，新请求复用了上一版的 4 个词元。全部 36 个 logit 和 256 个 K/V 读数都与重置缓存的对照组相同。只把首个词元从 1 换成 8，末次推理的 12 个 logit 就全部出现差异。**
 
-两份反例都在**调用方**故意省略了缓存失效操作。实验对 Hugging Face Transformers 5.24.1 的实际分页缓存应用严格的版本隔离策略，未推断线上服务也会这样切换权重。
+两份反例在**调用方**故意省略了缓存失效操作。第三份反例先重置缓存、加载新权重，随后把旧的 up 投影写回模型。实验对 Hugging Face Transformers 5.24.1 的实际分页缓存应用严格的版本隔离策略，未推断线上服务也会这样切换权重。
 
 ## 离线重放
 
@@ -17,9 +17,10 @@ lake build
 python3 -S scripts/verify.py examples/good.json
 python3 -S scripts/verify.py examples/alternate.json
 
-# 两个反例在内核成功复验后均返回 1
+# 三个反例在内核成功复验后均返回 1
 python3 -S scripts/verify.py examples/bad.json
 python3 -S scripts/verify.py examples/drift.json
+python3 -S scripts/verify.py examples/stale.json
 ```
 
 每份记录包含 3 次前向计算，每次保留最后一个查询词元在 12 个候选上的分数。模型计算完成后，把 K/V 和 logit 按 10⁻⁵ 的单位舍入。下表将每次分数与不使用缓存、从头执行完整序列的独立结果比较。
@@ -31,8 +32,15 @@ python3 -S scripts/verify.py examples/drift.json
 | [旧缓存](examples/bad.json) | 直接加载 v8，首词元 1 | 4 | 0 / 36 | 1 |
 | [驱逐](examples/alternate.json) | 驱逐后加载 v8，首词元 8 | 0 | 0 / 36 | 0 |
 | [显性偏差](examples/drift.json) | 直接加载 v8，首词元 8 | 4 | 12 / 36 | 1 |
+| [旧权重](examples/stale.json) | 重置、加载 v8 后写回 v7 的 up 投影，首词元 1 | 0 | 0 / 36 | 1 |
 
-五份记录的贪心选择都与各自的无缓存参考相同。[对照证明](tests/observations.lean.in)说明仅凭两个权重快照、请求身份、输入词元、实际读取下标、返回的张量和分数，无法完整判定这项策略。需要结合写入、复制和缓存失效的先后顺序。
+六份记录的贪心选择都与各自的无缓存参考相同。[对照证明](tests/observations.lean.in)说明仅凭加载快照、前向投影矩阵、请求身份、输入词元、实际读取下标、返回的张量和分数，无法完整判定这项策略。需要结合写入、复制和缓存失效的先后顺序。
+
+## 重置缓存后仍可读到旧权重
+
+在[旧权重反例](examples/stale.json)中，调用方重置缓存、加载 v8 并回读确认，之后才把旧的 up 投影复制回分页模型。请求 12 从头计算全部词元，36 个分数仍与独立加载预期权重的无缓存参考模型相同。检查器在事件 7 报告 `projection_words`。坐标 `up[4,1]` 在安装时为 `15944`，执行算子时变成了 `16072`。Lean 证明这**一个数**是整份记录与[重置对照](examples/good.json)的唯一差异，也证明去掉前向权重读数后，任何规则都无法准确判定所有记录。
+
+采集器在安装时回读两个投影，并用 PyTorch 的前向预钩子，在第 0 层的 gate、up 线性算子每次执行前，分别读取实际的 8 行 4 列权重。模型以 float64 运行，导出 16 位编码前会确认这些权重能在 float64 与 BF16 之间无损往返。另一个模型负责无缓存参考推理，采集器也逐次校验该模型的投影与已加载版本一致。两个输出向量都须覆盖声明的完整词表，同时截短两个向量也会触发拒绝。
 
 ## 定位第一次过期读取
 
@@ -76,16 +84,18 @@ python3 -S scripts/verify.py examples/bad.json --verify "$out/Stale.lean"
 | 源码 | 结论 |
 |---|---|
 | [模型](KVCache/Model.lean)与[策略](KVCache/Policy.lean) | 共享页的版本、适配器、完整因果前缀和 K/V 读数必须一致。还核对私有尾页、分配代次、块数和块号唯一性、读写下标与无缓存参考分数。 |
-| [重放](KVCache/Replay.lean) | `Valid.first_write` 证明新块此前空闲，分配代次为当前事件号加一。 |
-| [来源](KVCache/Provenance.lean) | `Valid.writer` 可沿复制历史追溯到先前真正写入该页的一次计算。`Valid.cold_after_load` 从缓存池的不变量推出严格升级后的紧邻一次推理必须从零开始，不要求脚本使用某个特定的失效操作。 |
+| [重放](KVCache/Replay.lean) | `Valid.first_write` 证明新块此前空闲，分配代次为当前事件号加一。`Valid.forward` 把实际前向读数与版本目录对应起来。`Valid.vocabulary` 对词表中的每个坐标证明两边均有分数且相等。 |
+| [来源](KVCache/Provenance.lean) | `Valid.writer_weights` 可沿复制历史追溯到先前写入该页的一次计算，且双方的 gate、up 矩阵连同行列形状完全一致。`Valid.cold_after_load` 从缓存池的不变量推出严格升级后的紧邻一次推理必须从零开始，不要求脚本使用某个特定的失效操作。 |
 | [地址](KVCache/Address.lean) | `Layout.Table.no_alias` 证明逻辑位置和不同层 K/V 区域的物理寻址具有单射性。`Valid.history_disjoint` 证明新增写入与历史读取的地址不相交。 |
-| [实测](KVCache/Measurements.lean) | `Valid.isolation` 排除任意复用页的来源版本与请求版本矛盾。统计覆盖全部帧，包含首个错误之后的帧。 |
+| [实测](KVCache/Measurements.lean) | `Valid.isolation` 排除复用页的来源版本与请求版本矛盾。`Valid.integrity` 排除安装时与算子执行前的投影读数冲突。两类矛盾都能独立否定有效性。统计覆盖全部帧，包含首个错误之后的帧。 |
 
 模型限定为一组全注意力层、单个缓存池、串行事件、整页前缀复用和分叉时立即复制私有尾页。假定采集、JSON 解码、事件顺序、初始空池、版本与适配器身份、快照和无缓存参考可信。未证明浮点计算、模型质量、标签真实性、未观测的访存、GPU 竞争、滑窗、量化 KV、推测解码回滚或整个调度器正确。实测使用适配器编号 0，适配器隔离另有合成变体测试。
 
+版本目录允许包含窗口内没有实际使用的条目。如果加载快照和前向回读都指向同一份标错版本的权重，本地检查仍可通过。跨项目联验还需对照训练端，核对实际使用的版本顺序、投影形状和目录中的权重。第 0 层两个投影只覆盖模型的一部分。
+
 ## 从实际实现重新采集
 
-CPU 实验在 Linux x86-64 和 Python 3.13 上运行。实际调用上游的[分页缓存](https://github.com/huggingface/transformers/blob/e68083bdf4035ba6d75976a3b7ce15c98a61f278/src/transformers/generation/continuous_batching/cache.py)、[全注意力分配器](https://github.com/huggingface/transformers/blob/e68083bdf4035ba6d75976a3b7ce15c98a61f278/src/transformers/generation/continuous_batching/cache_allocators/full_attention.py)和 [Llama](https://github.com/huggingface/transformers/blob/e68083bdf4035ba6d75976a3b7ce15c98a61f278/src/transformers/models/llama/modeling_llama.py)。包装器仅记录每层 `PagedAttentionCache.update` 的实际输入和返回值。前缀匹配、分叉规划、缓存复制、分配、释放、驱逐、重置都由上游方法执行。调用脚本指定请求顺序和因果掩码，不启动服务器、不训练模型、不下载权重。
+CPU 实验在 Linux x86-64 和 Python 3.13 上运行。实际调用上游的[分页缓存](https://github.com/huggingface/transformers/blob/e68083bdf4035ba6d75976a3b7ce15c98a61f278/src/transformers/generation/continuous_batching/cache.py)、[全注意力分配器](https://github.com/huggingface/transformers/blob/e68083bdf4035ba6d75976a3b7ce15c98a61f278/src/transformers/generation/continuous_batching/cache_allocators/full_attention.py)和 [Llama](https://github.com/huggingface/transformers/blob/e68083bdf4035ba6d75976a3b7ce15c98a61f278/src/transformers/models/llama/modeling_llama.py)。包装器记录每层 `PagedAttentionCache.update` 的实际输入和返回值。前缀匹配、分叉规划、缓存复制、分配、释放、驱逐、重置都由上游方法执行。调用脚本指定请求顺序和因果掩码，不启动服务器、不训练模型、不下载权重。
 
 ```sh
 python3.13 -m venv .venv
@@ -96,7 +106,7 @@ out=$(mktemp -d)
 
 # 离线证明、命令行、异常输入与反例测试
 ./scripts/check.sh
-# 额外重新采集并逐字节比较全部五份记录
+# 额外重新采集并逐字节比较全部六份记录
 PYTHON=.venv/bin/python ./scripts/check.sh --framework
 ```
 

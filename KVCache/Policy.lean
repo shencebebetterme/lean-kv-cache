@@ -11,13 +11,17 @@ def Trace.versions (t : Trace) := t.releases.map Release.version
 def Trace.Sane (t : Trace) : Prop :=
   0 < t.layout.page ∧ 0 < t.layout.layers ∧ 0 < t.layout.channels ∧
   0 < t.layout.count ∧ t.versions.Nodup ∧ t.releases ≠ [] ∧
-  (∀ r ∈ t.releases, r.gate ≠ [] ∧ r.gate.length = r.up.length) ∧
+  0 < t.layout.projectionRows ∧ 0 < t.layout.projectionCols ∧ 0 < t.layout.vocabSize ∧
+  (∀ r ∈ t.releases, r.gate.length = t.layout.projectionRows * t.layout.projectionCols ∧
+     r.gate.length = r.up.length ∧ (∀ x ∈ r.gate, x < 65536) ∧ ∀ x ∈ r.up, x < 65536) ∧
   ∃ f, Event.run f ∈ t.events
 
 def Trace.header (t : Trace) : Bool :=
   0 < t.layout.page && 0 < t.layout.layers && 0 < t.layout.channels &&
   0 < t.layout.count && decide t.versions.Nodup && !t.releases.isEmpty &&
-  t.releases.all (fun r => !r.gate.isEmpty && r.gate.length == r.up.length) &&
+  0 < t.layout.projectionRows && 0 < t.layout.projectionCols && 0 < t.layout.vocabSize &&
+  t.releases.all (fun r => r.gate.length == t.layout.projectionRows * t.layout.projectionCols &&
+     r.gate.length == r.up.length && (r.gate ++ r.up).all (· < 65536)) &&
   t.events.any (fun | .run _ => true | _ => false)
 
 theorem Trace.header_iff (t : Trace) : t.header = true ↔ t.Sane := by
@@ -85,6 +89,32 @@ theorem Frame.ownsOK_iff (f : Frame) (c : Layout) (s : State) (b : Lease) (k : N
   unfold ownsOK Owns
   split <;> simp
 
+/-- A projection's two dimensions are distinct from the K/V channel count.
+The shape check rules out a reinterpretation of the same flattened words. -/
+def Layout.Sized (c : Layout) (m : List (List Nat)) : Prop :=
+  m.length = c.projectionRows ∧ ∀ row ∈ m, row.length = c.projectionCols
+
+def Layout.sized (c : Layout) (m : List (List Nat)) : Bool :=
+  m.length == c.projectionRows && m.all (fun row => row.length == c.projectionCols)
+
+theorem Layout.sized_iff (c : Layout) (m : List (List Nat)) :
+    c.sized m = true ↔ c.Sized m := by
+  simp [sized, Sized]
+
+def Frame.Measured (f : Frame) (c : Layout) : Prop :=
+  c.Sized f.gate ∧ c.Sized f.up ∧
+  (∀ tok ∈ f.view.tokens, tok < c.vocabSize) ∧
+  f.logits.length = c.vocabSize ∧ f.logits = f.reference
+
+def Frame.measured (f : Frame) (c : Layout) : Bool :=
+  c.sized f.gate && c.sized f.up &&
+  f.view.tokens.all (· < c.vocabSize) &&
+  f.logits.length == c.vocabSize && f.logits == f.reference
+
+theorem Frame.measured_iff (f : Frame) (c : Layout) :
+    f.measured c = true ↔ f.Measured c := by
+  simp [measured, Measured, Layout.sized_iff, and_assoc]
+
 def Frame.Allowed (f : Frame) (c : Layout) (s : State) : Prop :=
   f.view.version = s.version ∧ f.past < f.view.tokens.length ∧
   c.Table f.view.table f.view.tokens.length ∧
@@ -95,7 +125,7 @@ def Frame.Allowed (f : Frame) (c : Layout) (s : State) : Prop :=
   f.view.values.length = f.view.tokens.length ∧
   (∀ row ∈ f.view.values, row.length = c.layers * 2 * c.channels) ∧
   f.fresh = f.view.values.drop f.past ∧
-  f.logits ≠ [] ∧ f.logits = f.reference
+  f.Measured c
 
 def Frame.test (f : Frame) (c : Layout) (s : State) : Bool :=
   f.view.version == s.version && f.past < f.view.tokens.length &&
@@ -107,11 +137,11 @@ def Frame.test (f : Frame) (c : Layout) (s : State) : Bool :=
   f.view.values.length == f.view.tokens.length &&
   f.view.values.all (fun row => row.length == c.layers * 2 * c.channels) &&
   f.fresh == f.view.values.drop f.past &&
-  !f.logits.isEmpty && f.logits == f.reference
+  f.measured c
 
 theorem Frame.test_iff (f : Frame) (c : Layout) (s : State) :
     f.test c s = true ↔ f.Allowed c s := by
-  simp [test, Allowed, Layout.tableOK_iff, extendsOK_iff, ownsOK_iff, and_assoc]
+  simp [test, Allowed, Layout.tableOK_iff, extendsOK_iff, ownsOK_iff, measured_iff, and_assoc]
 
 /-- The parent and child physically share complete pages. A partial page
 is copied to a vacated block before the requests can diverge. -/
@@ -137,7 +167,7 @@ theorem View.splitOK_iff (v : View) (c : Layout) (s : State) (table : List Lease
   simp [splitOK, Split, Layout.tableOK_iff, and_assoc]
 
 def Allowed (t : Trace) (s : State) : Event → Prop
-  | .run f => f.Allowed t.layout s
+  | .run f => f.Allowed t.layout s ∧ f.release ∈ t.releases
   | .fork src dst table copies =>
     s.find dst = none ∧ ∃ v, s.find src = some v ∧ v.Split t.layout s table copies
   | .free req => ∃ v, s.find req = some v
@@ -146,7 +176,7 @@ def Allowed (t : Trace) (s : State) : Event → Prop
   | .load version => s.live = [] ∧ s.version < version ∧ version ∈ t.versions
 
 def test (t : Trace) (s : State) : Event → Bool
-  | .run f => f.test t.layout s
+  | .run f => f.test t.layout s && t.releases.contains f.release
   | .fork src dst table copies =>
     (s.find dst).isNone && (s.find src).any (fun v => v.splitOK t.layout s table copies)
   | .free req => (s.find req).isSome
@@ -157,7 +187,7 @@ def test (t : Trace) (s : State) : Event → Bool
 theorem test_iff (t : Trace) (s : State) (e : Event) :
     test t s e = true ↔ Allowed t s e := by
   cases e with
-  | run f => exact f.test_iff _ _
+  | run f => simp [test, Allowed, Frame.test_iff]
   | fork src dst table copies =>
     simp only [test, Allowed]
     cases s.find src <;> simp [View.splitOK_iff]

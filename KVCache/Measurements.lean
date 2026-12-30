@@ -35,6 +35,66 @@ def Trace.counts (t : Trace) : Counts :=
    (fs.map fun f => ((f.logits.zip f.reference).filter (fun p => p.1 != p.2)).length).sum,
    (fs.filter fun f => greedy f.logits != greedy f.reference).length⟩
 
+inductive Projection where
+  | gate
+  | up
+  deriving DecidableEq, Repr
+
+def Release.words (r : Release) (p : Projection) : List Nat :=
+  match p with
+  | .gate => r.gate
+  | .up => r.up
+
+structure Readback where
+  request : Nat
+  version : Nat
+  installed : Nat
+  observed : Nat
+  deriving DecidableEq, Repr
+
+/-- Compare a single row-major BF16 word at installation and at forward
+entry. Reject out-of-range coordinates instead of wrapping to another row. -/
+def Trace.parameter (t : Trace) (i : Nat) (p : Projection) (row col : Nat) :
+    Option Readback := do
+  let .run f ← t.events[i]? | none
+  let r ← t.releases.find? (fun r => r.version == f.view.version)
+  if row < t.layout.projectionRows ∧ col < t.layout.projectionCols then
+    let j := row * t.layout.projectionCols + col
+    let installed ← (r.words p)[j]?
+    let observed ← (f.release.words p)[j]?
+    return ⟨f.view.request, f.view.version, installed, observed⟩
+  else none
+
+/-- A mismatched readback is sufficient to refute validity, even on a cold
+run with no reused pages and a matching complete vocabulary vector. -/
+theorem Valid.integrity {t : Trace} (h : Valid t) {i row col : Nat}
+    {p : Projection} {x : Readback} (obs : t.parameter i p row col = some x) :
+    x.installed = x.observed := by
+  have get : ∃ f, t.events[i]? = some (.run f) := by
+    cases event : t.events[i]? with
+    | none => simp [Trace.parameter, event] at obs
+    | some e =>
+      cases e with
+      | run f => exact ⟨f, rfl⟩
+      | _ => simp [Trace.parameter, event] at obs
+  obtain ⟨f, event⟩ := get
+  have mem : Event.run f ∈ t.events := List.mem_iff_getElem?.mpr ⟨i, event⟩
+  obtain ⟨_, _, cut⟩ := List.mem_iff_append.mp mem
+  cases found : t.releases.find? (fun r => r.version == f.view.version) with
+  | none => simp [Trace.parameter, event, found] at obs
+  | some r =>
+    have matchTag := List.find?_some found
+    have same : r = f.release := h.release_eq (List.mem_of_find?_eq_some found)
+      (h.forward cut) (beq_iff_eq.mp matchTag)
+    subst r
+    by_cases inside : row < t.layout.projectionRows ∧ col < t.layout.projectionCols
+    · cases word : (f.release.words p)[row * t.layout.projectionCols + col]? with
+      | none => simp [Trace.parameter, event, found, inside, word] at obs
+      | some n =>
+        simp [Trace.parameter, event, found, inside, word] at obs
+        rw [← obs]
+    · simp [Trace.parameter, event, inside] at obs
+
 structure Exposure where
   request : Nat
   block : Nat

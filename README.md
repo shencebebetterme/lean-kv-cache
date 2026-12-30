@@ -2,11 +2,11 @@
 
 Which model release wrote the prefix your next request just read? Replay Transformers paged attention on CPU and check each physical block, copy and reuse with Lean 4.
 
-[中文](README.zh-CN.md) · [Recording](scripts/capture.py) · [Safety theorem](KVCache/Replay.lean) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory)
+[中文](README.zh-CN.md) · [Recording](scripts/capture.py) · [Safety theorem](KVCache/Replay.lean) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory/blob/main/PROJECTS.md#lean-kv-cache)
 
 > **A request reused four tokens from the previous release. All 36 recorded logits and all 256 gathered K/V coordinates still matched the flushed run. Changing the first token from 1 to 8 exposed a difference in all 12 final logits.**
 
-The two failures deliberately omit cache invalidation in the **caller** of Hugging Face Transformers 5.24.1. This tests a serving policy requiring exact version isolation. It makes no claim that a stock server changes weights in this way.
+Two failures deliberately omit cache invalidation in the **caller** of Hugging Face Transformers 5.24.1. A third resets the cache and then restores one stale projection after a successful weight reload. These controlled faults exercise a serving policy requiring exact version isolation. They make no claim that a stock server changes weights in this way.
 
 ## Replay offline
 
@@ -17,9 +17,10 @@ lake build
 python3 -S scripts/verify.py examples/good.json
 python3 -S scripts/verify.py examples/alternate.json
 
-# Both counterexamples return 1 after a successful kernel replay
+# All three counterexamples return 1 after a successful kernel replay
 python3 -S scripts/verify.py examples/bad.json
 python3 -S scripts/verify.py examples/drift.json
+python3 -S scripts/verify.py examples/stale.json
 ```
 
 The three calls in each recording compute one vocabulary vector apiece, using the last query token. K/V values and logits are rounded to the nearest multiple of 10⁻⁵ after inference. The table counts differing logits against independent cache-free forwards over each full sequence.
@@ -28,11 +29,18 @@ The three calls in each recording compute one vocabulary vector apiece, using th
 |---|---|---:|---:|---:|
 | [Baseline](examples/baseline.json) | Keep v7, first token 1 | 4 | 0 / 36 | 0 |
 | [Reset](examples/good.json) | Reset, load v8, first token 1 | 0 | 0 / 36 | 0 |
-| [Stale](examples/bad.json) | Load v8 without a reset, first token 1 | 4 | 0 / 36 | 1 |
+| [Stale page](examples/bad.json) | Load v8 without a reset, first token 1 | 4 | 0 / 36 | 1 |
 | [Eviction](examples/alternate.json) | Evict, load v8, first token 8 | 0 | 0 / 36 | 0 |
 | [Visible drift](examples/drift.json) | Load v8 without eviction, first token 8 | 4 | 12 / 36 | 1 |
+| [Stale weight](examples/stale.json) | Reset, load v8, restore v7 up projection, first token 1 | 0 | 0 / 36 | 1 |
 
-All five recordings have zero changes in greedy token choice relative to their own uncached references. [The contrast proof](tests/observations.lean.in) shows why an acceptance decision based solely on the release snapshots, request identities, tokens, physical read indices, returned tensors and scores cannot characterize this policy. The timing of writes, copies and invalidations matters.
+All six recordings have zero changes in greedy token choice relative to their own uncached references. [The contrast proofs](tests/observations.lean.in) show that even the release snapshots, runtime projection matrices, request identities, tokens, physical read indices, returned tensors and scores together cannot characterize this policy. The timing of writes, copies and invalidations matters.
+
+## Catch a stale weight after a correct cache reset
+
+In the [stale weight recording](examples/stale.json), the caller resets the cache and installs v8. After recording that installation it copies the old up projection back into the paged model. Request 12 recomputes every token. All 36 logits still match the independent cache-free model with the intended weights. The CLI reports `projection_words` at event 7. The installed word at `up[4,1]` was `15944`, but the operator saw `16072`. The kernel proves that this **one word** is the only difference from [the passing run](examples/good.json), and that no rule omitting forward readbacks can classify every trace.
+
+The recorder reads each gate and up parameter at installation and uses PyTorch forward pre-hooks to read it again at every layer-0 linear call. Each live matrix has 8 rows and 4 columns. The model executes in float64. Each observed projection converts exactly to BF16 and back, which the recorder checks before exporting its 16-bit words. A separate model performs uncached reference calls and the recorder checks its projection readbacks against each intended release. Truncating both score vectors to the same shorter length fails the vocabulary check.
 
 ## Locate the first stale read
 
@@ -76,12 +84,14 @@ The check is equivalent to [`Valid`](KVCache/Replay.lean), which requires the st
 | Source | Result |
 |---|---|
 | [Model](KVCache/Model.lean) and [Policy](KVCache/Policy.lean) | A shared page must carry the same release, adapter, full causal prefix and observed K/V rows. Private appends, lease generations, table widths, unique IDs, read/write indices and complete reference vectors are checked. |
-| [Replay](KVCache/Replay.lean) | `Valid.first_write` proves that a new block was vacant and that its allocation generation is the current 1-based event number. |
-| [Provenance](KVCache/Provenance.lean) | `Valid.writer` traces a page through copies to a preceding writing frame. `Valid.cold_after_load` derives zero past length for a run immediately after a strict version increase. This follows from a pool invariant, without demanding a specific flush event. |
+| [Replay](KVCache/Replay.lean) | `Valid.first_write` proves that a new block was vacant with the current allocation generation. `Valid.forward` matches the actual call to a catalog entry. `Valid.vocabulary` gives equal scores at every in-range vocabulary index. |
+| [Provenance](KVCache/Provenance.lean) | `Valid.writer_weights` traces a page through copies to a preceding writer with identical gate and up matrices, including row boundaries. `Valid.cold_after_load` derives zero past length for a run immediately after a strict version increase. This follows from a pool invariant, without demanding a specific flush event. |
 | [Address](KVCache/Address.lean) | `Layout.Table.no_alias` proves address injectivity across positions and K/V lanes. `Valid.history_disjoint` separates any recorded fresh write from every read of the prior context. |
-| [Measurements](KVCache/Measurements.lean) | `Valid.isolation` rules out contradictory versions at any exposed reuse. Checked counts include all frames, including any after the first fault. |
+| [Measurements](KVCache/Measurements.lean) | `Valid.isolation` rules out contradictory versions at any exposed reuse. `Valid.integrity` rules out a mismatch between installation and forward words. Either contradiction alone refutes validity. Counts include all frames, including any after the first fault. |
 
 The model covers one full-attention group, serial operations, whole-page prefix sharing and eager private tail copies on fork. Trust the recorder, JSON decoding, event order, initial empty pool, release and adapter identities, snapshots, uncached references, and fidelity of the CPU observations. The proof covers this history. It does not certify floating-point kernels, model quality, the release labels themselves, hidden memory operations, GPU races, sliding windows, quantized KV, speculative rollback or continuous-batching scheduling. The capture uses adapter 0. A synthetic mutation tests adapter isolation.
+
+The release catalog can include versions unused during this window. A mislabeled installation and a matching forward readback can agree locally. Check the actual sequence of consumed versions, model dimensions and catalog words against the trainer when linking separate runs. The two layer-0 projections cover only part of the model.
 
 ## Record a new run
 
@@ -96,7 +106,7 @@ out=$(mktemp -d)
 
 # Offline kernel, CLI, malformed input and counterexample tests
 ./scripts/check.sh
-# Also regenerate and compare all five recordings byte for byte
+# Also regenerate and compare all six recordings byte for byte
 PYTHON=.venv/bin/python ./scripts/check.sh --framework
 ```
 

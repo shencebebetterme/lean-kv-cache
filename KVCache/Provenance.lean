@@ -84,6 +84,29 @@ theorem Valid.writer {t : Trace} (h : Valid t) {pre post : List Event} {f : Fram
     rw [link] at tag
     exact ⟨g, hg, tag.1.symm, tag.2.symm, q, hq, link⟩
 
+/-- Equal publication IDs at two actual calls force equal, fully shaped
+gate and up matrices, even if the inputs never activate a changed column. -/
+theorem Valid.same_weights {t : Trace} (h : Valid t) {g f : Frame}
+    (hg : Event.run g ∈ t.events) (hf : Event.run f ∈ t.events)
+    (tag : g.view.version = f.view.version) : g.gate = f.gate ∧ g.up = f.up := by
+  obtain ⟨_, _, eg⟩ := List.mem_iff_append.mp hg
+  obtain ⟨_, _, ef⟩ := List.mem_iff_append.mp hf
+  have release := h.release_eq (h.forward eg) (h.forward ef) tag
+  exact ⟨(h.measured eg).1.eq_of_flatten (h.measured ef).1 (congrArg Release.gate release),
+    (h.measured eg).2.1.eq_of_flatten (h.measured ef).2.1 (congrArg Release.up release)⟩
+
+/-- Reuse binds the writer and reader to the same observed projections as
+well as the same version, adapter, causal prefix and recorded K/V slice. -/
+theorem Valid.writer_weights {t : Trace} (h : Valid t) {pre post : List Event} {f : Frame}
+    (eq : t.events = pre ++ .run f :: post) {k : Nat} {b : Lease}
+    (entry : f.view.table[k]? = some b) (old : k * t.layout.page < f.past) :
+    ∃ g, Event.run g ∈ pre ∧ g.view.version = f.view.version ∧
+      g.view.adapter = f.view.adapter ∧ g.gate = f.gate ∧ g.up = f.up ∧
+      ∃ q ∈ g.written t.layout, q.content = f.view.slice t.layout k f.past := by
+  obtain ⟨g, hg, hv, ha, content⟩ := h.writer eq entry old
+  have calls := h.same_weights (g := g) (f := f) (by simp [eq, hg]) (by simp [eq]) hv
+  exact ⟨g, hg, hv, ha, calls.1, calls.2, content⟩
+
 def State.Bounded (s : State) : Prop :=
   ∀ p ∈ s.pages, p.content.version ≤ s.version
 
@@ -102,7 +125,7 @@ theorem State.Bounded.step {s : State} {t : Trace} {e : Event}
   · have tag := (Frame.written_tag hq).1
     rw [← eq, tag]
     rw [Allowed] at ok
-    exact Nat.le_trans (Nat.le_of_eq ok.1) monotone
+    exact Nat.le_trans (Nat.le_of_eq ok.1.1) monotone
 
 private theorem scan_bounded {t : Trace} (s : State) (hs : s.Bounded)
     (pre post : List Event) (ok : scan t s (pre ++ post) = none) :

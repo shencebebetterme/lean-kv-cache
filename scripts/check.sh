@@ -13,8 +13,8 @@ if [[ $# == 1 ]]; then
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
     "${PYTHON:-.venv/bin/python}" scripts/capture.py "$work/fresh"
-    for name in baseline good alternate bad drift; do
+    for name in baseline good alternate bad drift stale; do
         cmp "examples/$name.json" "$work/fresh/$name.json"
     done
-    echo 'Reproduced five Transformers CPU traces byte for byte'
+    echo 'Reproduced six Transformers CPU traces byte for byte'
 fi

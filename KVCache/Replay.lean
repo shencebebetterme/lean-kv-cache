@@ -60,7 +60,56 @@ theorem refute {t : Trace} (h : check t = false) : ¬ Valid t :=
 
 theorem Valid.frame {t : Trace} (h : Valid t) {pre post : List Event} {f : Frame}
     (eq : t.events = pre ++ .run f :: post) : f.Allowed t.layout (t.before pre) :=
-  h.2 pre (.run f) post eq
+  (h.2 pre (.run f) post eq).1
+
+/-- Every actual forward has a catalog match for both projections and its version. -/
+theorem Valid.forward {t : Trace} (h : Valid t) {pre post : List Event} {f : Frame}
+    (eq : t.events = pre ++ .run f :: post) : f.release ∈ t.releases :=
+  (h.2 pre (.run f) post eq).2
+
+theorem Valid.measured {t : Trace} (h : Valid t) {pre post : List Event} {f : Frame}
+    (eq : t.events = pre ++ .run f :: post) : f.Measured t.layout :=
+  (h.frame eq).2.2.2.2.2.2.2.2.2.2
+
+/-- Every accepted call reports a score for every in-range vocabulary item. -/
+theorem Valid.vocabulary {t : Trace} (h : Valid t) {pre post : List Event} {f : Frame}
+    (eq : t.events = pre ++ .run f :: post) {token : Nat} (lt : token < t.layout.vocabSize) :
+    ∃ score, f.logits[token]? = some score ∧ f.reference[token]? = some score := by
+  obtain ⟨_, _, _, len, same⟩ := h.measured eq
+  have bound : token < f.logits.length := len.symm ▸ lt
+  exact ⟨_, List.getElem?_eq_getElem bound, by rw [← same]; exact List.getElem?_eq_getElem bound⟩
+
+theorem Valid.release_eq {t : Trace} (h : Valid t) {a b : Release}
+    (ha : a ∈ t.releases) (hb : b ∈ t.releases) (tag : a.version = b.version) : a = b := by
+  rcases List.mem_iff_getElem.mp ha with ⟨i, hi, rfl⟩
+  rcases List.mem_iff_getElem.mp hb with ⟨j, hj, rfl⟩
+  have unique : (t.releases.map Release.version).Nodup := h.1.2.2.2.2.1
+  have same : i = j := unique.eq_of_getElem_eq (by simpa using hi) (by simpa using hj)
+    (by simpa using tag)
+  subst j
+  rfl
+
+/-- Row boundaries can be recovered from the flat catalog only after checking
+both matrices' dimensions. This works even when the two row counts are zero. -/
+theorem Layout.Sized.eq_of_flatten {c : Layout} {a b : List (List Nat)}
+    (ha : c.Sized a) (hb : c.Sized b) (words : a.flatten = b.flatten) : a = b := by
+  have lengths := ha.1.trans hb.1.symm
+  have rowsA := ha.2
+  have rowsB := hb.2
+  clear ha hb
+  induction a generalizing b with
+  | nil => simpa using lengths.symm
+  | cons x xs ih =>
+    cases b with
+    | nil => contradiction
+    | cons y ys =>
+      have size := (rowsA x (.head _)).trans (rowsB y (.head _)).symm
+      rw [List.flatten_cons, List.flatten_cons] at words
+      obtain ⟨rfl, rest⟩ := List.append_inj words size
+      have tail : xs = ys := ih rest (by simpa using lengths)
+        (fun row hrow => rowsA row (List.mem_cons_of_mem _ hrow))
+        (fun row hrow => rowsB row (List.mem_cons_of_mem _ hrow))
+      rw [tail]
 
 theorem Valid.first_write {t : Trace} (h : Valid t) {pre post : List Event} {f : Frame}
     (eq : t.events = pre ++ .run f :: post) {b : Lease} {k : Nat}

@@ -20,6 +20,9 @@ structure Layout where
   channels : Nat
   first : Nat
   count : Nat
+  projectionRows : Nat
+  projectionCols : Nat
+  vocabSize : Nat
   deriving DecidableEq, Repr
 
 def Layout.stride (c : Layout) := c.layers * 2 * c.page
@@ -65,7 +68,13 @@ structure Frame where
   fresh : Rows
   logits : List Int
   reference : List Int
+  /-- Row-major BF16 words read when each layer-0 linear operator executes. -/
+  gate : List (List Nat)
+  up : List (List Nat)
   deriving DecidableEq, Repr
+
+def Frame.release (f : Frame) : Release :=
+  ⟨f.view.version, f.gate.flatten, f.up.flatten⟩
 
 inductive Event where
   | run (frame : Frame)

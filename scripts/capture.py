@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -83,6 +84,12 @@ def make_model():
     return model
 
 
+def words(parameter):
+    encoded = parameter.bfloat16()
+    ensure(torch.equal(encoded.to(dtype=DTYPE), parameter), "projection conversion")
+    return encoded.view(torch.uint16)
+
+
 def project(model, version):
     """Paired with lean-weight-sync. Read back the actual BF16 gate/up words."""
     observed = {"version": version}
@@ -92,15 +99,36 @@ def project(model, version):
         tensor[4, 1] /= {7: 2, 8: 4}[version]
         parameter = getattr(mlp, name + "_proj").weight
         parameter.copy_(tensor.bfloat16())
-        encoded = parameter.bfloat16()
-        ensure(torch.equal(encoded.to(dtype=DTYPE), parameter), "projection conversion")
-        observed[name] = encoded.view(torch.uint16).flatten().tolist()
+        observed[name] = words(parameter).flatten().tolist()
     return observed
+
+
+@contextmanager
+def forward_weights(model):
+    """Read each actual projection tensor at the entrance to its linear operator."""
+    snapshots = {}
+    hooks = []
+    mlp = model.model.layers[0].mlp
+    try:
+        for name in ("gate", "up"):
+            def record(module, inputs, key=name):
+                ensure(key not in snapshots, "unexpected repeated projection")
+                ensure(inputs[0].size(-1) == module.weight.size(1), "projection input width")
+                snapshots[key] = words(module.weight).tolist()
+
+            layer = getattr(mlp, name + "_proj")
+            hooks.append(layer.register_forward_pre_hook(record))
+        yield snapshots
+        ensure(snapshots.keys() == {"gate", "up"}, "missing projection execution")
+    finally:
+        for hook in hooks:
+            hook.remove()
 
 
 class Experiment:
     def __init__(self):
         self.model = make_model()
+        self.reference = make_model()
         cfg = ContinuousBatchingConfig(
             num_blocks=6, page_size=4, max_batch_tokens=16,
             allow_block_sharing=True, max_memory_percent=0.1,
@@ -111,6 +139,7 @@ class Experiment:
         ensure(self.cache.use_prefix_sharing, "sharing disabled")
         self.events = []
         self.releases = [project(self.model, 7)]
+        ensure(project(self.reference, 7) == self.releases[0], "reference v7")
         self.epochs = {}
         self.page = self.alloc.tokens_per_page
         self.adapter = 0  # no adapter loaded
@@ -135,15 +164,20 @@ class Experiment:
         self.cache.extend_read_and_write_indices(req, past, query, read, write)
         causal = torch.full((query, len(tokens)), float("-inf"), dtype=DTYPE).triu_(past + 1)
         self.cache.begin()
-        out = self.model(
-            input_ids=torch.tensor([tokens[past:]]),
-            position_ids=torch.arange(past, len(tokens))[None, :],
-            attention_mask=causal[None, None, :, :], cache=self.cache,
-            read_index=torch.tensor(read), write_index=torch.tensor(write),
-            cu_seq_lens_k={ALLOCATOR: torch.tensor([0, len(tokens)])},
-            max_length_k={ALLOCATOR: len(tokens)},
-        )
-        full = self.model(input_ids=torch.tensor([tokens]), use_cache=False)
+        with forward_weights(self.model) as observed:
+            out = self.model(
+                input_ids=torch.tensor([tokens[past:]]),
+                position_ids=torch.arange(past, len(tokens))[None, :],
+                attention_mask=causal[None, None, :, :], cache=self.cache,
+                read_index=torch.tensor(read), write_index=torch.tensor(write),
+                cu_seq_lens_k={ALLOCATOR: torch.tensor([0, len(tokens)])},
+                max_length_k={ALLOCATOR: len(tokens)},
+            )
+        with forward_weights(self.reference) as cold:
+            full = self.reference(input_ids=torch.tensor([tokens]), use_cache=False)
+        for name in ("gate", "up"):
+            ensure([x for row in cold[name] for x in row] == self.releases[-1][name],
+                   "cold reference drifted from the loaded release")
         ensure(self.cache.indices == [(read[0], write[0])] * self.model.config.num_hidden_layers,
                "inconsistent per-layer indices")
         state.position_offset = len(tokens)
@@ -154,6 +188,7 @@ class Experiment:
             tokens=tokens, past=past, table=table, reads=read[0], writes=write[0],
             fresh=layer_rows(self.cache.fresh), values=layer_rows(self.cache.gathered),
             logits=grid(out.logits[0, -1]), reference=grid(full.logits[0, -1]),
+            **observed,
         ))
 
     def fork(self, state, child):
@@ -175,7 +210,7 @@ class Experiment:
         self.cache.free_blocks(state.request_id)
         self.events.append(dict(op="free", request=int(state.request_id)))
 
-    def record(self, first, reload, clear):
+    def record(self, first, reload, clear, stale=False):
         parent = RequestState("10", [first, 2, 3, 4, 5])
         self.run(parent)
         child = self.fork(parent, "11")
@@ -193,8 +228,15 @@ class Experiment:
         if clear:
             self.events.append(dict(op=clear))
         if reload:
+            up = self.model.model.layers[0].mlp.up_proj.weight
+            previous = up.clone()
             self.releases.append(project(self.model, 8))
+            ensure(project(self.reference, 8) == self.releases[-1], "reference v8")
             self.events.append(dict(op="load", version=8))
+            if stale:
+                # A successful installation can be undone before the next call.
+                # Only the paged model sees the old buffer, after the readback.
+                up.copy_(previous)
         probe = RequestState("12", [first, 2, 3, 4, 7])
         probe.position_offset = self.cache.search_prefix_match(probe.request_id, probe.initial_tokens)
         ensure(probe.position_offset == (0 if clear else self.page), "unexpected prefix size")
@@ -202,9 +244,11 @@ class Experiment:
         self.free(probe)
         layers = self.model.config.num_hidden_layers
         ensure(self.alloc.block_physical_stride == 2 * layers * self.page, "unmodeled layout")
-        return dict(schema="hf-paged-v1", layout=dict(
+        rows, cols = self.model.model.layers[0].mlp.gate_proj.weight.shape
+        return dict(schema="hf-paged-v2", layout=dict(
             page=self.page, layers=layers, channels=self.alloc.head_dim * self.alloc.num_key_value_heads,
             first=2 * self.alloc.blocks_per_sector, count=self.cache.num_blocks,
+            projectionRows=rows, projectionCols=cols, vocabSize=self.model.config.vocab_size,
         ), releases=self.releases, events=self.events)
 
 
@@ -220,6 +264,7 @@ def collect():
         "bad": Experiment().record(1, True, None),
         "alternate": Experiment().record(8, True, "evict"),
         "drift": Experiment().record(8, True, None),
+        "stale": Experiment().record(1, True, "reset", stale=True),
     }
     final = {name: trace["events"][-2] for name, trace in traces.items()}
     ensure(final["good"]["logits"] == final["bad"]["logits"] == final["bad"]["reference"],
@@ -227,12 +272,18 @@ def collect():
     ensure(final["good"]["values"] == final["bad"]["values"], "masked page values changed")
     ensure(final["alternate"]["logits"] == final["drift"]["reference"] != final["drift"]["logits"],
            "activated probe should expose a stale read")
+    stale, good = final["stale"], final["good"]
+    ensure(traces["stale"]["releases"] == traces["good"]["releases"] and
+           {**stale, "up": good["up"]} == good, "expected masked parameter reuse")
+    delta = [(i, j, x, y) for i, (a, b) in enumerate(zip(stale["up"], good["up"], strict=True))
+             for j, (x, y) in enumerate(zip(a, b, strict=True)) if x != y]
+    ensure(delta == [(4, 1, 16072, 15944)], "unexpected stale projection")
     return traces
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path, help="new directory for the five JSON records")
+    parser.add_argument("output", type=Path, help="new directory for the six JSON records")
     args = parser.parse_args()
     traces = collect()
     args.output.mkdir()

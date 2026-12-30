@@ -22,6 +22,7 @@ CASES = {
     "bad": (1, 7, 9, 0),
     "alternate": (0, 11, 5, 0),
     "drift": (1, 7, 9, 12),
+    "stale": (1, 11, 5, 0),
 }
 
 
@@ -64,13 +65,20 @@ def edit(doc, path, value):
 
 def malformed(good):
     for path, value in [
+        (["schema"], "hf-paged-v1"),
         (["events", 0, "logits", 0], True),
+        (["events", 0, "reference"], [1]),
+        (["events", 0, "gate", 0, 0], 65536),
+        (["events", 0, "up"], [[7] * 100] * 6),
         (["events", 1, "copies", 0], [1]),
         (["events", 1, "copies", 0, 0], None),
         (["events", 0, "values", 0, 0], 2**40),
         (["events", 0, "tokens"], [1] * 129),
         (["layout", "page"], 0),
         (["layout", "count"], 2**31),
+        (["layout", "projectionCols"], 0),
+        (["layout", "projectionRows"], 4),
+        (["layout", "vocabSize"], 513),
         (["events", 0, "tokens", 0], "0]\n#eval 5"),
         (["releases", 0, "gate", 0], 65536),
         (["releases", 0, "version"], 8),
@@ -94,14 +102,42 @@ def semantic(doc, mutations):
     return emitted
 
 
+def forward_controls(good, stale):
+    def failure(doc, reason, index):
+        report, src = issue(doc)
+        check(not report["accepted"] and report["reason"] == reason and report["firstBad"] == index)
+        return src
+
+    # Truncating both equally or changing just the axes used to pass replay.
+    cut = deepcopy(good)
+    for key in ("logits", "reference"):
+        cut["events"][7][key] = cut["events"][7][key][:1]
+    swapped = deepcopy(good)
+    swapped["layout"].update(projectionRows=4, projectionCols=8)
+    reshaped = deepcopy(good)
+    f = reshaped["events"][7]
+    for key in ("gate", "up"):
+        words = [x for row in f[key] for x in row]
+        f[key] = [words[i:i + 8] for i in range(0, 32, 8)]
+    catalog = edit(good, ["releases", 1, "up", 17], 16072)
+    # A self-consistent wrong catalog still needs a trainer-side check.
+    linked = edit(stale, ["releases", 1, "up", 17], 16072)
+    report, source = issue(linked)
+    check(report["accepted"])
+    return [failure(cut, "vocabulary_length", 7), failure(swapped, "projection_shape", 0),
+            failure(reshaped, "projection_shape", 7), failure(catalog, "projection_words", 7),
+            source]
+
+
 def custom_cases():
     # Minimal independent profile, one layer, three two-token blocks.
-    cfg = dict(page=2, layers=1, channels=1, first=0, count=3)
-    doc = dict(schema="hf-paged-v1", layout=cfg, releases=[dict(version=5, gate=[0], up=[0])])
+    cfg = dict(page=2, layers=1, channels=1, first=0, count=3, projectionRows=1,
+               projectionCols=2, vocabSize=3)
+    doc = dict(schema="hf-paged-v2", layout=cfg, releases=[dict(version=5, gate=[0, 1], up=[1, 2])])
     rows = [[i, -i] for i in range(1, 6)]
     f = dict(op="run", request=44, version=5, adapter=2, past=0, tokens=[2] * 5,
              table=[], reads=[], writes=[], values=rows, fresh=rows,
-             logits=[0, 3, 3], reference=[0, 3, 3])
+             logits=[0, 3, 3], reference=[0, 3, 3], gate=[[0, 1]], up=[[1, 2]])
     doc["events"] = [f]
     count = 0
     for ids in itertools.permutations(range(3)):
@@ -154,13 +190,17 @@ def verify_examples(temp):
         check(report["verified"] and report["accepted"] == (status == 0))
         check([report[k] for k in ("writes", "reused", "logitChanges")] == [writes, reused, changes])
         check((report["reads"], report["logits"], report["greedyChanges"]) == (16, 36, 0))
-        if status:
+        if name == "stale":
+            check(report["firstBad"] == 7 and report["reason"] == "projection_words")
+            check(report["detail"] == dict(request=12, version=8, projection="up", row=4,
+                                           col=1, installed=15944, observed=16072))
+        elif status:
             check(report["firstBad"] == 6 and report["reason"] == "version_reuse")
             check(report["detail"] == dict(request=12, logical=0, block=7, born=1, stored=7, requested=8))
         fresh = issue(docs[name])[1]
         check(cert.read_bytes() == (f"-- input-sha256 {sha256(path.read_bytes()).hexdigest()}\n" + fresh).encode())
         proofs[name] = fresh
-    print("Issued and verified all five captured runs")
+    print("Issued and verified all six captured runs")
 
     good = ROOT / "examples/good.json"
     original = temp / "good.lean"
@@ -207,7 +247,11 @@ def main():
         controls.extend(semantic(good, [
             (["version"], 7, "invalid_load", 6),
             (["version"], 7, "unpublished_version", 7),
+            (["tokens", 4], 12, "token_range", 7),
+            (["gate", 4], [1, 2, 3], "projection_shape", 7),
+            (["gate", 4, 1], 15888, "projection_words", 7),
         ]))
+        controls.extend(forward_controls(good, docs["stale"]))
         controls.append(custom_cases())
         kernel_contrast(proofs, controls)
         print(f"Kernel replayed {len(controls)-1} mutations and a separate layout")

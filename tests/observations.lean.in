@@ -14,6 +14,8 @@ structure Seen where
   values : Rows
   logits : List Int
   reference : List Int
+  gate : List (List Nat)
+  up : List (List Nat)
   deriving DecidableEq
 
 abbrev Visible := List Release × List Seen
@@ -21,7 +23,7 @@ abbrev Visible := List Release × List Seen
 def observe (t : Trace) : Visible :=
   (t.releases, t.frames.map fun f =>
     ⟨f.view.request, f.view.version, f.view.adapter, f.view.tokens,
-     f.reads, f.view.values, f.logits, f.reference⟩)
+     f.reads, f.view.values, f.logits, f.reference, f.gate, f.up⟩)
 
 theorem sameMeasurements : observe Good.sample = observe Bad.sample := by decide +kernel
 
@@ -31,6 +33,26 @@ theorem noDecisionOnMeasurements :
   have yes := (h Good.sample).mpr Good.result
   rw [sameMeasurements] at yes
   exact Bad.violation ((h Bad.sample).mp yes)
+
+/-- Both recordings reset and reload correctly. The single differing word
+was read from the live up projection during the last model call. -/
+theorem singleWord : Stale.sample =
+    { Good.sample with events := Good.sample.events.modify 7 fun
+        | .run f => .run { f with up := f.up.modify 4 fun row => row.modify 1 fun _ => 16072 }
+        | e => e } := by decide +kernel
+
+def withoutReadbacks (t : Trace) : Trace :=
+  { t with events := t.events.map fun
+    | .run f => .run { f with gate := [], up := [] }
+    | e => e }
+
+theorem noDecisionWithoutReadbacks :
+    ¬ ∃ classify : Trace → Prop, ∀ t, classify (withoutReadbacks t) ↔ Valid t := by
+  rintro ⟨classify, h⟩
+  have same : withoutReadbacks Good.sample = withoutReadbacks Stale.sample := by decide +kernel
+  have yes := (h Good.sample).mpr Good.result
+  rw [same] at yes
+  exact Stale.violation ((h Stale.sample).mp yes)
 
 theorem probe :
     Alternate.sample.releases = Drift.sample.releases ∧
@@ -48,12 +70,17 @@ theorem readEdit :
   exact ⟨by decide +kernel, refute (by decide +kernel)⟩
 
 #print axioms noDecisionOnMeasurements
+#print axioms singleWord
+#print axioms noDecisionWithoutReadbacks
 #print axioms probe
 #print axioms readEdit
 #print axioms KVCache.sound
 #print axioms KVCache.complete
 #print axioms KVCache.Valid.first_write
 #print axioms KVCache.Valid.writer
+#print axioms KVCache.Valid.writer_weights
+#print axioms KVCache.Valid.vocabulary
+#print axioms KVCache.Valid.integrity
 #print axioms KVCache.Valid.isolation
 #print axioms KVCache.Valid.history_disjoint
 #print axioms KVCache.Valid.cold_after_load
